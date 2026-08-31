@@ -2,6 +2,9 @@ begin; require 'rmt'; rescue LoadError; end
 begin; require 'pio'; rescue LoadError; end
 
 class WS2812
+  PIO_FREQUENCY = 12_800_000
+  PIO_LATCH_MS = 1
+
   attr_reader :brightness
 
   def initialize(pin:, num:, order: :grb)
@@ -55,6 +58,7 @@ class WS2812
       @rmt.write(_convert)
     else
       @sm.put_buffer(_convert)
+      wait_for_pio_latch
     end
     nil
   end
@@ -87,7 +91,7 @@ class WS2812
       pio: PIO::PIO0,
       sm: 0,
       program: program,
-      freq: 800_000 * 10,
+      freq: PIO_FREQUENCY,
       sideset_pins: pin,
       out_shift_right: false,
       out_shift_autopull: true,
@@ -101,14 +105,20 @@ class WS2812
     PIO.asm(side_set: 1) do
       wrap_target
       label :bitloop
-      out :x, 1,                    side: 0, delay: 2
-      jmp :do_zero, cond: :not_x,  side: 1, delay: 1
+      out :x, 1,                    side: 0, delay: 5
+      jmp :do_zero, cond: :not_x,  side: 1, delay: 4
       label :do_one
       jmp :bitloop,                 side: 1, delay: 4
       label :do_zero
       nop                           side: 0, delay: 4
       wrap
     end
+  end
+
+  def wait_for_pio_latch
+    while !@sm.tx_empty?
+    end
+    sleep_ms PIO_LATCH_MS
   end
 
   def hsb_to_rgb(h, s, b)
